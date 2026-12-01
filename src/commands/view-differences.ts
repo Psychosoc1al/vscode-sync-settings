@@ -10,6 +10,7 @@ import { Settings } from '../settings.js';
 import { EXTENSION_NAME } from '../utils/constants.js';
 import { copyProfile } from '../utils/copy-profile.js';
 import { hasDifferences } from '../utils/has-differences.js';
+import { listAdditionalFiles } from '../utils/list-additional-files.js';
 
 export async function viewDifferences(): Promise<void> {
 	if(await RepositoryFactory.isDummy()) {
@@ -32,6 +33,7 @@ export async function viewDifferences(): Promise<void> {
 		const config = vscode.workspace.getConfiguration('syncSettings');
 		const resources = config.get<string[]>('resources') ?? [Resource.Extensions, Resource.Keybindings, Resource.Settings, Resource.Snippets, Resource.UIState];
 		const keybindingsPerPlatform = config.get<boolean>('keybindingsPerPlatform') ?? true;
+		const diffAdditionalFiles = config.get<boolean>('diffAdditionalFiles') ?? false;
 
 		const profileSettings = await oldRepository.loadProfileSettings();
 
@@ -64,6 +66,22 @@ export async function viewDifferences(): Promise<void> {
 					await vscode.commands.executeCommand('vscode.diff', oldUri, newUri, 'keybindings.json', { preview: false });
 
 					identical = false;
+				}
+			}
+
+			if(diffAdditionalFiles) {
+				const oldDir = oldRepository.getProfileAdditionalFilesPath();
+				const newDir = newRepository.getProfileAdditionalFilesPath();
+				const files = await listAdditionalFiles(oldDir, newDir);
+
+				for(const file of files) {
+					const oldUri = Uri.file(path.join(oldDir, file));
+					const newUri = Uri.file(path.join(newDir, file));
+					if(await hasDifferences(oldUri, newUri, toRemoves)) {
+						await vscode.commands.executeCommand('vscode.diff', oldUri, newUri, file, { preview: false });
+
+						identical = false;
+					}
 				}
 			}
 		}

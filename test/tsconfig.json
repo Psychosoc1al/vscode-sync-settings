@@ -6,6 +6,12 @@
 		"outDir": "../.test",							/* Specify an output folder for all emitted files. */
 		"rootDir": "..",								/* Specify the root directory of input files. */
 
+		/* Module Resolution Options */
+		"types": [
+			"mocha",
+			"node",
+		],
+
 		/* Source Map Options */
 		"sourceMap": true,								/* Create source map files for emitted JavaScript files. */
 	},

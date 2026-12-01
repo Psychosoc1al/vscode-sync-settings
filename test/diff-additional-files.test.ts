@@ -1,0 +1,221 @@
+import { expect } from 'chai';
+import { vol } from 'memfs';
+import path from 'path';
+
+import { context } from './mocks/context.js';
+import * as vscode from './mocks/vscode.js';
+import { RepositoryFactory, review, Settings, viewDifferences } from './rewires/repository.js';
+import { fixtures } from './utils/fixtures.js';
+
+describe('diffAdditionalFiles', () => {
+	const settingsFxt = fixtures('settings');
+
+	beforeEach(async () => { // {{{
+		vol.reset();
+		vscode.reset();
+
+		vol.fromJSON({
+			'/globalStorage/extension/settings.yml': settingsFxt.yml.default,
+			'/tmp/.keep': '',
+		});
+
+		await RepositoryFactory.reset();
+		await Settings.load(context);
+	}); // }}}
+
+	describe('viewDifferences', () => {
+		it('ignores additional files by default', async () => { // {{{
+			vol.fromJSON({
+				'/home/extra.json': '{"a": 1}',
+			});
+			vscode.setSettings({
+				'syncSettings.additionalFiles': ['~/extra.json'],
+			});
+
+			const repository = await RepositoryFactory.get();
+			await repository.upload();
+
+			vol.writeFileSync('/home/extra.json', '{"a": 2}', { encoding: 'utf8' });
+
+			await viewDifferences();
+
+			expect(vscode.diffTitles).to.eql([]);
+			expect(vscode.infoMessages).to.have.lengthOf(1);
+			expect(vscode.infoMessages[0]).to.include('There is no differences.');
+		}); // }}}
+
+		it('diffs modified additional files when enabled', async () => { // {{{
+			vol.fromJSON({
+				'/home/extra.json': '{"a": 1}',
+			});
+			vscode.setSettings({
+				'syncSettings.additionalFiles': ['~/extra.json'],
+				'syncSettings.diffAdditionalFiles': true,
+			});
+
+			const repository = await RepositoryFactory.get();
+			await repository.upload();
+
+			vol.writeFileSync('/home/extra.json', '{"a": 2}', { encoding: 'utf8' });
+
+			await viewDifferences();
+
+			expect(vscode.diffTitles).to.eql(['~-extra.json']);
+			expect(vscode.infoMessages).to.eql([]);
+		}); // }}}
+
+		it('reports no differences when additional files are identical', async () => { // {{{
+			vol.fromJSON({
+				'/home/extra.json': '{"a": 1}',
+			});
+			vscode.setSettings({
+				'syncSettings.additionalFiles': ['~/extra.json'],
+				'syncSettings.diffAdditionalFiles': true,
+			});
+
+			const repository = await RepositoryFactory.get();
+			await repository.upload();
+
+			await viewDifferences();
+
+			expect(vscode.diffTitles).to.eql([]);
+			expect(vscode.infoMessages).to.have.lengthOf(1);
+			expect(vscode.infoMessages[0]).to.include('There is no differences.');
+		}); // }}}
+
+		it('diffs newly added additional files and removes placeholder', async () => { // {{{
+			vol.fromJSON({
+				'/home/extra.json': '{"a": 1}',
+			});
+			vscode.setSettings({
+				'syncSettings.additionalFiles': ['~/extra.json'],
+				'syncSettings.diffAdditionalFiles': true,
+			});
+
+			const repository = await RepositoryFactory.get();
+			await repository.upload();
+
+			vol.unlinkSync('/repository/profiles/main/data/additionals/~-extra.json');
+
+			await viewDifferences();
+
+			expect(vscode.diffTitles).to.eql(['~-extra.json']);
+			expect(vol.existsSync('/repository/profiles/main/data/additionals/~-extra.json')).to.be.false;
+		}); // }}}
+
+		it('diffs removed additional files', async () => { // {{{
+			vol.fromJSON({
+				'/home/extra.json': '{"a": 1}',
+			});
+			vscode.setSettings({
+				'syncSettings.additionalFiles': ['~/extra.json'],
+				'syncSettings.diffAdditionalFiles': true,
+			});
+
+			const repository = await RepositoryFactory.get();
+			await repository.upload();
+
+			vol.writeFileSync('/repository/profiles/main/data/additionals/~-removed.json', '{"old": true}', { encoding: 'utf8' });
+
+			await viewDifferences();
+
+			expect(vscode.diffTitles).to.eql(['~-removed.json']);
+		}); // }}}
+
+		it('diffs nested files when an additional entry is a directory', async () => { // {{{
+			vol.fromJSON({
+				'/home/mydir/sub/config.json': '{"v": 1}',
+			});
+			vscode.setSettings({
+				'syncSettings.additionalFiles': ['~/mydir'],
+				'syncSettings.diffAdditionalFiles': true,
+			});
+
+			const repository = await RepositoryFactory.get();
+			await repository.upload();
+
+			vol.writeFileSync('/home/mydir/sub/config.json', '{"v": 2}', { encoding: 'utf8' });
+
+			await viewDifferences();
+
+			expect(vscode.diffTitles).to.eql([path.join('~-mydir', 'sub', 'config.json')]);
+		}); // }}}
+	});
+
+	describe('review', () => {
+		it('ignores additional files by default', async () => { // {{{
+			vol.fromJSON({
+				'/home/extra.json': '{"a": 1}',
+			});
+			vscode.setSettings({
+				'syncSettings.additionalFiles': ['~/extra.json'],
+			});
+
+			const repository = await RepositoryFactory.get();
+			await repository.upload();
+
+			vol.writeFileSync('/home/extra.json', '{"a": 2}', { encoding: 'utf8' });
+
+			await review();
+
+			expect(vscode.infoMessages).to.eql([]);
+		}); // }}}
+
+		it('prompts when an additional file changed and setting is enabled', async () => { // {{{
+			vol.fromJSON({
+				'/home/extra.json': '{"a": 1}',
+			});
+			vscode.setSettings({
+				'syncSettings.additionalFiles': ['~/extra.json'],
+				'syncSettings.diffAdditionalFiles': true,
+			});
+
+			const repository = await RepositoryFactory.get();
+			await repository.upload();
+
+			vol.writeFileSync('/home/extra.json', '{"a": 2}', { encoding: 'utf8' });
+
+			await review();
+
+			expect(vscode.infoMessages).to.have.lengthOf(1);
+			expect(vscode.infoMessages[0]).to.include('Your settings have been modified');
+		}); // }}}
+
+		it('does not prompt when additional files are identical', async () => { // {{{
+			vol.fromJSON({
+				'/home/extra.json': '{"a": 1}',
+			});
+			vscode.setSettings({
+				'syncSettings.additionalFiles': ['~/extra.json'],
+				'syncSettings.diffAdditionalFiles': true,
+			});
+
+			const repository = await RepositoryFactory.get();
+			await repository.upload();
+
+			await review();
+
+			expect(vscode.infoMessages).to.eql([]);
+		}); // }}}
+
+		it('cleans up placeholder when an additional file is newly added', async () => { // {{{
+			vol.fromJSON({
+				'/home/extra.json': '{"a": 1}',
+			});
+			vscode.setSettings({
+				'syncSettings.additionalFiles': ['~/extra.json'],
+				'syncSettings.diffAdditionalFiles': true,
+			});
+
+			const repository = await RepositoryFactory.get();
+			await repository.upload();
+
+			vol.unlinkSync('/repository/profiles/main/data/additionals/~-extra.json');
+
+			await review();
+
+			expect(vscode.infoMessages).to.have.lengthOf(1);
+			expect(vol.existsSync('/repository/profiles/main/data/additionals/~-extra.json')).to.be.false;
+		}); // }}}
+	});
+});

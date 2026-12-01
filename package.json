@@ -280,6 +280,15 @@
 						"sync"
 					]
 				},
+				"syncSettings.diffAdditionalFiles": {
+					"type": "boolean",
+					"description": "Include additional files when checking for or viewing differences",
+					"default": false,
+					"scope": "application",
+					"tags": [
+						"sync"
+					]
+				},
 				"syncSettings.gitInitMessage": {
 					"type": "string",
 					"description": "Message used when commiting a new profile.",

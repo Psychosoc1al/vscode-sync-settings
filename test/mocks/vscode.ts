@@ -18,8 +18,10 @@ type Extension = {
 	};
 };
 
+const $diffTitles: string[] = [];
 const $executedCommands: string[] = [];
 const $extensions: string[] = [];
+const $infoMessages: string[] = [];
 let $manageExtensions = true;
 const $managedExtensions: string[] = [];
 const $outputLines: string[] = [];
@@ -46,7 +48,10 @@ const $vscode = {
 		executeCommand(command: string, ...args: unknown[]): void { // {{{
 			$executedCommands.push(command);
 
-			if(command === 'workbench.extensions.disableExtension') {
+			if(command === 'vscode.diff') {
+				$diffTitles.push(unsafeCast<string>(args[2]));
+			}
+			else if(command === 'workbench.extensions.disableExtension') {
 				const id = unsafeCast<string>(args[0]);
 
 				for(const [index, extension] of $vscode.extensions.all.entries()) {
@@ -198,7 +203,11 @@ const $vscode = {
 	window: {
 		createOutputChannel: (): Partial<OutputChannel> => $outputChannel,
 		showErrorMessage: (): undefined => undefined,
-		showInformationMessage: (): undefined => undefined,
+		showInformationMessage: (message: string): undefined => {
+			$infoMessages.push(message);
+
+			return undefined;
+		},
 		showQuickPick: async (): Promise<void> => {},
 		showWarningMessage: (): undefined => undefined,
 		withProgress: async (): Promise<void> => {},
@@ -256,8 +265,10 @@ function getExtensions(): { disabled: string[]; enabled: string[] } { // {{{
 } // }}}
 
 function reset(): void { // {{{
+	$diffTitles.length = 0;
 	$executedCommands.length = 0;
 	$extensions.length = 0;
+	$infoMessages.length = 0;
 	$managedExtensions.length = 0;
 	$outputLines.length = 0;
 	$platform = 'linux';
@@ -369,9 +380,11 @@ function setSettings(data: Record<string, unknown> | string, { hostname, profile
 
 export {
 	addSnippet,
+	$diffTitles as diffTitles,
 	$executedCommands as executedCommands,
 	ext2yml,
 	getExtensions,
+	$infoMessages as infoMessages,
 	$outputLines as outputLines,
 	$platform as platform,
 	$process as process,

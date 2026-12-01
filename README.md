@@ -155,6 +155,8 @@ The paths can start with special prefixes:
 - `~editorStorage`: the directory where the extensions are stored (ex: `~/.vscode`)
 - `~globalStorage`: the directory where the extensions are storing their global states (ex: `~/Library/ApplicationSupport/Code/User/globalStorage`)
 
+To also include external files when checking for or viewing differences, set `"syncSettings.diffAdditionalFiles": true`.
+
 #### `settings.yml`
 
 When trying the synchronize the `settings.yml` of the extension, an error will be thrown.

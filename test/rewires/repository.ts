@@ -25,6 +25,7 @@ rewiremock(path.join('..', 'utils', 'get-user-data-path.js')).with({
 rewiremock('os').with({
 	...os,
 	homedir: () => '/home',
+	tmpdir: () => '/tmp',
 });
 
 rewiremock.enable();
@@ -32,11 +33,15 @@ rewiremock.enable();
 import { Settings } from '../../src/settings.js';
 import { Logger } from '../../src/utils/logger.js';
 import { RepositoryFactory } from '../../src/repository-factory.js';
+import { review } from '../../src/commands/review.js';
+import { viewDifferences } from '../../src/commands/view-differences.js';
 
 rewiremock.disable();
 
 export {
 	Logger,
 	RepositoryFactory,
+	review,
 	Settings,
+	viewDifferences,
 };
