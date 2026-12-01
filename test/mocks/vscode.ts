@@ -18,6 +18,12 @@ type Extension = {
 	};
 };
 
+type ChangesCall = {
+	resources: Array<[Uri, Uri | undefined, Uri | undefined]>;
+	title: string;
+};
+
+const $changesCalls: ChangesCall[] = [];
 const $diffTitles: string[] = [];
 const $executedCommands: string[] = [];
 const $extensions: string[] = [];
@@ -48,7 +54,13 @@ const $vscode = {
 		executeCommand(command: string, ...args: unknown[]): void { // {{{
 			$executedCommands.push(command);
 
-			if(command === 'vscode.diff') {
+			if(command === 'vscode.changes') {
+				$changesCalls.push({
+					resources: unsafeCast<Array<[Uri, Uri | undefined, Uri | undefined]>>(args[1]),
+					title: unsafeCast<string>(args[0]),
+				});
+			}
+			else if(command === 'vscode.diff') {
 				$diffTitles.push(unsafeCast<string>(args[2]));
 			}
 			else if(command === 'workbench.extensions.disableExtension') {
@@ -265,6 +277,7 @@ function getExtensions(): { disabled: string[]; enabled: string[] } { // {{{
 } // }}}
 
 function reset(): void { // {{{
+	$changesCalls.length = 0;
 	$diffTitles.length = 0;
 	$executedCommands.length = 0;
 	$extensions.length = 0;
@@ -380,6 +393,7 @@ function setSettings(data: Record<string, unknown> | string, { hostname, profile
 
 export {
 	addSnippet,
+	$changesCalls as changesCalls,
 	$diffTitles as diffTitles,
 	$executedCommands as executedCommands,
 	ext2yml,

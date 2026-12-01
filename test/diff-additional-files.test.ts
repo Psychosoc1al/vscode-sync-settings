@@ -7,6 +7,13 @@ import * as vscode from './mocks/vscode.js';
 import { RepositoryFactory, review, Settings, viewDifferences } from './rewires/repository.js';
 import { fixtures } from './utils/fixtures.js';
 
+function expectUnifiedDiff(expectedLabels: string[]): void { // {{{
+	expect(vscode.diffTitles).to.eql([]);
+	expect(vscode.changesCalls).to.have.lengthOf(1);
+	expect(vscode.changesCalls[0].title).to.eql('Sync Settings: Differences');
+	expect(vscode.changesCalls[0].resources.map(([uri]) => uri.path)).to.eql(expectedLabels.map((label) => vscode.vscode.Uri.file(label).path));
+} // }}}
+
 describe('diffAdditionalFiles', () => {
 	const settingsFxt = fixtures('settings');
 
@@ -39,6 +46,7 @@ describe('diffAdditionalFiles', () => {
 
 			await viewDifferences();
 
+			expect(vscode.changesCalls).to.eql([]);
 			expect(vscode.diffTitles).to.eql([]);
 			expect(vscode.infoMessages).to.have.lengthOf(1);
 			expect(vscode.infoMessages[0]).to.include('There is no differences.');
@@ -60,7 +68,7 @@ describe('diffAdditionalFiles', () => {
 
 			await viewDifferences();
 
-			expect(vscode.diffTitles).to.eql(['~-extra.json']);
+			expectUnifiedDiff(['~-extra.json']);
 			expect(vscode.infoMessages).to.eql([]);
 		}); // }}}
 
@@ -78,6 +86,7 @@ describe('diffAdditionalFiles', () => {
 
 			await viewDifferences();
 
+			expect(vscode.changesCalls).to.eql([]);
 			expect(vscode.diffTitles).to.eql([]);
 			expect(vscode.infoMessages).to.have.lengthOf(1);
 			expect(vscode.infoMessages[0]).to.include('There is no differences.');
@@ -99,7 +108,7 @@ describe('diffAdditionalFiles', () => {
 
 			await viewDifferences();
 
-			expect(vscode.diffTitles).to.eql(['~-extra.json']);
+			expectUnifiedDiff(['~-extra.json']);
 			expect(vol.existsSync('/repository/profiles/main/data/additionals/~-extra.json')).to.be.false;
 		}); // }}}
 
@@ -119,7 +128,7 @@ describe('diffAdditionalFiles', () => {
 
 			await viewDifferences();
 
-			expect(vscode.diffTitles).to.eql(['~-removed.json']);
+			expectUnifiedDiff(['~-removed.json']);
 		}); // }}}
 
 		it('diffs nested files when an additional entry is a directory', async () => { // {{{
@@ -138,7 +147,33 @@ describe('diffAdditionalFiles', () => {
 
 			await viewDifferences();
 
-			expect(vscode.diffTitles).to.eql([path.join('~-mydir', 'sub', 'config.json')]);
+			expectUnifiedDiff([path.join('~-mydir', 'sub', 'config.json')]);
+		}); // }}}
+
+		it('opens all changed files in a single unified diff tab', async () => { // {{{
+			vol.fromJSON({
+				'/home/a.json': '{"a": 1}',
+				'/home/b.json': '{"b": 1}',
+			});
+			vscode.setSettings({
+				'syncSettings.additionalFiles': ['~/a.json', '~/b.json'],
+				'syncSettings.diffAdditionalFiles': true,
+			});
+
+			const repository = await RepositoryFactory.get();
+			await repository.upload();
+
+			vscode.setSettings({
+				'syncSettings.additionalFiles': ['~/a.json', '~/b.json'],
+				'syncSettings.diffAdditionalFiles': true,
+				'syncSettings.notification': 'patch',
+			});
+			vol.writeFileSync('/home/a.json', '{"a": 2}', { encoding: 'utf8' });
+			vol.writeFileSync('/home/b.json', '{"b": 2}', { encoding: 'utf8' });
+
+			await viewDifferences();
+
+			expectUnifiedDiff(['settings.json', '~-a.json', '~-b.json']);
 		}); // }}}
 	});
 

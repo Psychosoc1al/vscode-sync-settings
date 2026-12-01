@@ -37,15 +37,17 @@ export async function viewDifferences(): Promise<void> {
 
 		const profileSettings = await oldRepository.loadProfileSettings();
 
-		let identical = true;
+		const diffs: Array<{ label: string; newUri: Uri; oldUri: Uri }> = [];
 		const toRemoves: string[] = [];
 
 		const oldExtensionsUri = Uri.file(oldRepository.getProfileExtensionsPath());
 		const newExtensionsUri = Uri.file(newRepository.getProfileExtensionsPath());
 		if(await hasDifferences(oldExtensionsUri, newExtensionsUri, toRemoves)) {
-			await vscode.commands.executeCommand('vscode.diff', oldExtensionsUri, newExtensionsUri, 'extensions.yml', { preview: false });
-
-			identical = false;
+			diffs.push({
+				label: 'extensions.yml',
+				newUri: newExtensionsUri,
+				oldUri: oldExtensionsUri,
+			});
 		}
 
 		if(!profileSettings.extends) {
@@ -53,9 +55,11 @@ export async function viewDifferences(): Promise<void> {
 				const oldUri = Uri.file(oldRepository.getProfileUserSettingsPath());
 				const newUri = Uri.file(newRepository.getProfileUserSettingsPath());
 				if(await hasDifferences(oldUri, newUri, toRemoves)) {
-					await vscode.commands.executeCommand('vscode.diff', oldUri, newUri, 'settings.json', { preview: false });
-
-					identical = false;
+					diffs.push({
+						label: 'settings.json',
+						newUri,
+						oldUri,
+					});
 				}
 			}
 
@@ -63,9 +67,11 @@ export async function viewDifferences(): Promise<void> {
 				const oldUri = Uri.file(oldRepository.getProfileKeybindingsPath(oldRepository.profile, keybindingsPerPlatform));
 				const newUri = Uri.file(newRepository.getProfileKeybindingsPath(newRepository.profile, keybindingsPerPlatform));
 				if(await hasDifferences(oldUri, newUri, toRemoves)) {
-					await vscode.commands.executeCommand('vscode.diff', oldUri, newUri, 'keybindings.json', { preview: false });
-
-					identical = false;
+					diffs.push({
+						label: 'keybindings.json',
+						newUri,
+						oldUri,
+					});
 				}
 			}
 
@@ -78,10 +84,27 @@ export async function viewDifferences(): Promise<void> {
 					const oldUri = Uri.file(path.join(oldDir, file));
 					const newUri = Uri.file(path.join(newDir, file));
 					if(await hasDifferences(oldUri, newUri, toRemoves)) {
-						await vscode.commands.executeCommand('vscode.diff', oldUri, newUri, file, { preview: false });
-
-						identical = false;
+						diffs.push({
+							label: file,
+							newUri,
+							oldUri,
+						});
 					}
+				}
+			}
+		}
+
+		if(diffs.length > 0) {
+			try {
+				await vscode.commands.executeCommand(
+					'vscode.changes',
+					`${EXTENSION_NAME}: Differences`,
+					diffs.map(({ label, newUri, oldUri }) => [Uri.file(label), oldUri, newUri]),
+				);
+			}
+			catch {
+				for(const { label, newUri, oldUri } of diffs) {
+					await vscode.commands.executeCommand('vscode.diff', oldUri, newUri, label, { preview: false });
 				}
 			}
 		}
@@ -92,7 +115,7 @@ export async function viewDifferences(): Promise<void> {
 			}
 		}
 
-		if(identical) {
+		if(diffs.length === 0) {
 			await vscode.window.showInformationMessage(`Source: ${EXTENSION_NAME}\n\nThere is no differences.`, { modal: true });
 		}
 	}
