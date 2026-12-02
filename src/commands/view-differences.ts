@@ -9,6 +9,7 @@ import { Resource } from '../repository.js';
 import { Settings } from '../settings.js';
 import { EXTENSION_NAME } from '../utils/constants.js';
 import { copyProfile } from '../utils/copy-profile.js';
+import { exists } from '../utils/exists.js';
 import { hasDifferences } from '../utils/has-differences.js';
 import { listAdditionalFiles } from '../utils/list-additional-files.js';
 
@@ -38,58 +39,45 @@ export async function viewDifferences(): Promise<void> {
 		const profileSettings = await oldRepository.loadProfileSettings();
 
 		const diffs: Array<{ label: string; newUri: Uri; oldUri: Uri }> = [];
-		const toRemoves: string[] = [];
+		const deletedUri = Uri.file(path.join(temporaryDir, 'deleted'));
 
-		const oldExtensionsUri = Uri.file(oldRepository.getProfileExtensionsPath());
-		const newExtensionsUri = Uri.file(newRepository.getProfileExtensionsPath());
-		if(await hasDifferences(oldExtensionsUri, newExtensionsUri, toRemoves)) {
-			diffs.push({
-				label: 'extensions.yml',
-				newUri: newExtensionsUri,
-				oldUri: oldExtensionsUri,
-			});
-		}
+		const resolve = async (uri: Uri): Promise<Uri> => {
+			if(await exists(uri.fsPath)) {
+				return uri;
+			}
+
+			await fse.writeFile(deletedUri.fsPath, 'This file has been deleted', 'utf8');
+
+			return deletedUri;
+		};
+
+		const addDiff = async (label: string, oldUri: Uri, newUri: Uri): Promise<void> => {
+			if(await hasDifferences(oldUri, newUri)) {
+				diffs.push({
+					label,
+					newUri: await resolve(newUri),
+					oldUri: await resolve(oldUri),
+				});
+			}
+		};
+
+		await addDiff('extensions.yml', Uri.file(oldRepository.getProfileExtensionsPath()), Uri.file(newRepository.getProfileExtensionsPath()));
 
 		if(!profileSettings.extends) {
 			if(resources.includes(Resource.Settings)) {
-				const oldUri = Uri.file(oldRepository.getProfileUserSettingsPath());
-				const newUri = Uri.file(newRepository.getProfileUserSettingsPath());
-				if(await hasDifferences(oldUri, newUri, toRemoves)) {
-					diffs.push({
-						label: 'settings.json',
-						newUri,
-						oldUri,
-					});
-				}
+				await addDiff('settings.json', Uri.file(oldRepository.getProfileUserSettingsPath()), Uri.file(newRepository.getProfileUserSettingsPath()));
 			}
 
 			if(resources.includes(Resource.Keybindings)) {
-				const oldUri = Uri.file(oldRepository.getProfileKeybindingsPath(oldRepository.profile, keybindingsPerPlatform));
-				const newUri = Uri.file(newRepository.getProfileKeybindingsPath(newRepository.profile, keybindingsPerPlatform));
-				if(await hasDifferences(oldUri, newUri, toRemoves)) {
-					diffs.push({
-						label: 'keybindings.json',
-						newUri,
-						oldUri,
-					});
-				}
+				await addDiff('keybindings.json', Uri.file(oldRepository.getProfileKeybindingsPath(oldRepository.profile, keybindingsPerPlatform)), Uri.file(newRepository.getProfileKeybindingsPath(newRepository.profile, keybindingsPerPlatform)));
 			}
 
 			if(diffAdditionalFiles) {
 				const oldDir = oldRepository.getProfileAdditionalFilesPath();
 				const newDir = newRepository.getProfileAdditionalFilesPath();
-				const files = await listAdditionalFiles(oldDir, newDir);
 
-				for(const file of files) {
-					const oldUri = Uri.file(path.join(oldDir, file));
-					const newUri = Uri.file(path.join(newDir, file));
-					if(await hasDifferences(oldUri, newUri, toRemoves)) {
-						diffs.push({
-							label: file,
-							newUri,
-							oldUri,
-						});
-					}
+				for(const file of await listAdditionalFiles(oldDir, newDir)) {
+					await addDiff(file, Uri.file(path.join(oldDir, file)), Uri.file(path.join(newDir, file)));
 				}
 			}
 		}
@@ -106,12 +94,6 @@ export async function viewDifferences(): Promise<void> {
 				for(const { label, newUri, oldUri } of diffs) {
 					await vscode.commands.executeCommand('vscode.diff', oldUri, newUri, label, { preview: false });
 				}
-			}
-		}
-
-		if(toRemoves.length > 0) {
-			for(const path of toRemoves) {
-				await fse.remove(path);
 			}
 		}
 

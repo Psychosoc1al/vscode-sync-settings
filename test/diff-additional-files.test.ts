@@ -110,6 +110,10 @@ describe('diffAdditionalFiles', () => {
 
 			expectUnifiedDiff(['~-extra.json']);
 			expect(vol.existsSync('/repository/profiles/main/data/additionals/~-extra.json')).to.be.false;
+
+			const [[, oldUri, newUri]] = vscode.changesCalls[0].resources;
+			expect(vol.existsSync(oldUri!.fsPath)).to.be.true;
+			expect(vol.existsSync(newUri!.fsPath)).to.be.true;
 		}); // }}}
 
 		it('diffs removed additional files', async () => { // {{{
@@ -129,6 +133,10 @@ describe('diffAdditionalFiles', () => {
 			await viewDifferences();
 
 			expectUnifiedDiff(['~-removed.json']);
+
+			const [[, oldUri, newUri]] = vscode.changesCalls[0].resources;
+			expect(vol.existsSync(oldUri!.fsPath)).to.be.true;
+			expect(vol.existsSync(newUri!.fsPath)).to.be.true;
 		}); // }}}
 
 		it('diffs nested files when an additional entry is a directory', async () => { // {{{

@@ -75,20 +75,15 @@ export async function review(): Promise<void> {
 				const oldDir = oldRepository.getProfileAdditionalFilesPath();
 				const newDir = newRepository.getProfileAdditionalFilesPath();
 				const files = await listAdditionalFiles(oldDir, newDir);
-				const toRemoves: string[] = [];
 
 				for(const file of files) {
 					const oldUri = Uri.file(path.join(oldDir, file));
 					const newUri = Uri.file(path.join(newDir, file));
-					if(await hasDifferences(oldUri, newUri, toRemoves)) {
+					if(await hasDifferences(oldUri, newUri)) {
 						identical = false;
 
 						break;
 					}
-				}
-
-				for(const filePath of toRemoves) {
-					await fse.remove(filePath);
 				}
 			}
 		}
