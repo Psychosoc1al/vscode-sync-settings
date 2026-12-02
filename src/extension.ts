@@ -13,7 +13,7 @@ import { restart } from './commands/restart.js';
 import { review } from './commands/review.js';
 import { switchProfile } from './commands/switch-profile.js';
 import { upload } from './commands/upload.js';
-import { viewDifferences } from './commands/view-differences.js';
+import { DIFF_SCHEME, diffFileSystemProvider, viewDifferences } from './commands/view-differences.js';
 import { setupCrons } from './crons.js';
 import { RepositoryFactory } from './repository-factory.js';
 import { Settings } from './settings.js';
@@ -68,6 +68,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	const disposables: vscode.Disposable[] = [];
 
 	disposables.push(
+		vscode.workspace.registerFileSystemProvider(DIFF_SCHEME, diffFileSystemProvider, { isCaseSensitive: true, isReadonly: true }),
 		vscode.commands.registerCommand('syncSettings.createProfile', createProfile),
 		vscode.commands.registerCommand('syncSettings.deleteProfile', deleteProfile),
 		vscode.commands.registerCommand('syncSettings.download', download),

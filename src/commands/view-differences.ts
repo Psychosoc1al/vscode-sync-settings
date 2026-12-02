@@ -13,6 +13,29 @@ import { exists } from '../utils/exists.js';
 import { hasDifferences } from '../utils/has-differences.js';
 import { listAdditionalFiles } from '../utils/list-additional-files.js';
 
+export const DIFF_SCHEME = 'sync-settings-diff';
+
+const noopDisposable: vscode.Disposable = { dispose: (): void => {} };
+const readOnly = (): never => {
+	throw new vscode.FileSystemError('Read-only');
+};
+
+export const diffFileSystemProvider: vscode.FileSystemProvider = {
+	createDirectory: readOnly,
+	delete: readOnly,
+	onDidChangeFile: (): vscode.Disposable => noopDisposable,
+	readDirectory: (): Array<[string, vscode.FileType]> => [],
+	readFile: async (uri: Uri): Promise<Uint8Array> => fse.readFile(uri.query),
+	rename: readOnly,
+	stat: async (uri: Uri): Promise<vscode.FileStat> => {
+		const { ctimeMs, mtimeMs, size } = await fse.stat(uri.query);
+
+		return { ctime: ctimeMs, mtime: mtimeMs, size, type: vscode.FileType.File };
+	},
+	watch: (): vscode.Disposable => noopDisposable,
+	writeFile: readOnly,
+};
+
 export async function viewDifferences(): Promise<void> {
 	if(await RepositoryFactory.isDummy()) {
 		return;
@@ -41,18 +64,22 @@ export async function viewDifferences(): Promise<void> {
 		const diffs: Array<{ label: string; newUri: Uri; oldUri: Uri }> = [];
 		const deletedUri = Uri.file(path.join(temporaryDir, 'deleted'));
 
-		const resolve = async (uri: Uri): Promise<Uri> => {
-			if(await exists(uri.fsPath)) {
-				return uri;
-			}
-
-			await fse.writeFile(deletedUri.fsPath, 'This file has been deleted', 'utf8');
-
-			return deletedUri;
-		};
-
 		const addDiff = async (label: string, oldUri: Uri, newUri: Uri): Promise<void> => {
 			if(await hasDifferences(oldUri, newUri)) {
+				const resolve = async (uri: Uri): Promise<Uri> => {
+					let filePath = uri.fsPath;
+					if(!await exists(filePath)) {
+						await fse.writeFile(deletedUri.fsPath, 'This file has been deleted', 'utf8');
+						filePath = deletedUri.fsPath;
+					}
+
+					return Uri.from({
+						path: `/${label.replaceAll('\\', '/').replace(/^\/+/, '')}`,
+						query: filePath,
+						scheme: DIFF_SCHEME,
+					});
+				};
+
 				diffs.push({
 					label,
 					newUri: await resolve(newUri),

@@ -2,9 +2,9 @@ import type { Uri } from 'vscode';
 
 import fse from 'fs-extra';
 
-async function readIfExists(filePath: string): Promise<string | undefined> { // {{{
+async function readIfExists(filePath: string): Promise<Buffer | undefined> { // {{{
 	try {
-		return await fse.readFile(filePath, 'utf8');
+		return await fse.readFile(filePath);
 	}
 	catch {
 		return undefined;
@@ -15,5 +15,12 @@ async function readIfExists(filePath: string): Promise<string | undefined> { // 
  * Checks whether the contents of `uriA` and `uriB` differ.
  */
 export async function hasDifferences(uriA: Uri, uriB: Uri): Promise<boolean> { // {{{
-	return await readIfExists(uriA.fsPath) !== await readIfExists(uriB.fsPath);
+	const contentA = await readIfExists(uriA.fsPath);
+	const contentB = await readIfExists(uriB.fsPath);
+
+	if(!contentA || !contentB) {
+		return contentA !== contentB;
+	}
+
+	return !contentA.equals(contentB);
 } // }}}

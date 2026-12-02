@@ -12,6 +12,9 @@ function expectUnifiedDiff(expectedLabels: string[]): void { // {{{
 	expect(vscode.changesCalls).to.have.lengthOf(1);
 	expect(vscode.changesCalls[0].title).to.eql('Sync Settings: Differences');
 	expect(vscode.changesCalls[0].resources.map(([uri]) => uri.path)).to.eql(expectedLabels.map((label) => vscode.vscode.Uri.file(label).path));
+	for(const [, oldUri, newUri] of vscode.changesCalls[0].resources) {
+		expect(oldUri!.path).to.eql(newUri!.path);
+	}
 } // }}}
 
 describe('diffAdditionalFiles', () => {
@@ -112,8 +115,8 @@ describe('diffAdditionalFiles', () => {
 			expect(vol.existsSync('/repository/profiles/main/data/additionals/~-extra.json')).to.be.false;
 
 			const [[, oldUri, newUri]] = vscode.changesCalls[0].resources;
-			expect(vol.existsSync(oldUri!.fsPath)).to.be.true;
-			expect(vol.existsSync(newUri!.fsPath)).to.be.true;
+			expect(vol.existsSync(oldUri!.query)).to.be.true;
+			expect(vol.existsSync(newUri!.query)).to.be.true;
 		}); // }}}
 
 		it('diffs removed additional files', async () => { // {{{
@@ -135,8 +138,8 @@ describe('diffAdditionalFiles', () => {
 			expectUnifiedDiff(['~-removed.json']);
 
 			const [[, oldUri, newUri]] = vscode.changesCalls[0].resources;
-			expect(vol.existsSync(oldUri!.fsPath)).to.be.true;
-			expect(vol.existsSync(newUri!.fsPath)).to.be.true;
+			expect(vol.existsSync(oldUri!.query)).to.be.true;
+			expect(vol.existsSync(newUri!.query)).to.be.true;
 		}); // }}}
 
 		it('diffs nested files when an additional entry is a directory', async () => { // {{{
