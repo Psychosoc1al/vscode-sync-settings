@@ -13,7 +13,7 @@ import { restart } from './commands/restart.js';
 import { review } from './commands/review.js';
 import { switchProfile } from './commands/switch-profile.js';
 import { upload } from './commands/upload.js';
-import { DIFF_SCHEME, diffFileSystemProvider, viewDifferences } from './commands/view-differences.js';
+import { cleanupTemporaryDirs, DIFF_SCHEME, diffFileSystemProvider, viewDifferences } from './commands/view-differences.js';
 import { setupCrons } from './crons.js';
 import { RepositoryFactory } from './repository-factory.js';
 import { Settings } from './settings.js';
@@ -109,6 +109,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 	});
 
 	context.subscriptions.push(...disposables);
+}
+
+export async function deactivate(): Promise<void> {
+	await cleanupTemporaryDirs();
 }
 
 async function showWhatsNewMessage(version: string): Promise<void> { // {{{

@@ -15,6 +15,15 @@ import { listAdditionalFiles } from '../utils/list-additional-files.js';
 
 export const DIFF_SCHEME = 'sync-settings-diff';
 
+const temporaryDirs = new Set<string>();
+
+export async function cleanupTemporaryDirs(): Promise<void> {
+	const dirs = [...temporaryDirs];
+	temporaryDirs.clear();
+
+	await Promise.allSettled(dirs.map(async (dir) => fse.remove(dir)));
+}
+
 const noopDisposable: vscode.Disposable = { dispose: (): void => {} };
 const readOnly = (): never => {
 	throw new vscode.FileSystemError('Read-only');
@@ -45,87 +54,99 @@ export async function viewDifferences(): Promise<void> {
 
 	if(oldRepository instanceof FileRepository) {
 		const temporaryDir = await fse.mkdtemp(path.join(os.tmpdir(), 'sync-settings-'));
-		const settings = Settings.get();
-		const newRepository = new FileRepository(settings, temporaryDir);
+		let keepTemporaryDir = false;
 
-		await newRepository.setProfile(oldRepository.profile);
+		try {
+			const settings = Settings.get();
+			const newRepository = new FileRepository(settings, temporaryDir);
 
-		await copyProfile(null, path.join(settings.globalStorageUri.fsPath, 'repository', 'profiles'), path.join(temporaryDir, 'profiles'), newRepository);
+			await newRepository.setProfile(oldRepository.profile);
 
-		await newRepository.upload();
+			await copyProfile(null, path.join(settings.globalStorageUri.fsPath, 'repository', 'profiles'), path.join(temporaryDir, 'profiles'), newRepository);
 
-		const config = vscode.workspace.getConfiguration('syncSettings');
-		const resources = config.get<string[]>('resources') ?? [Resource.Extensions, Resource.Keybindings, Resource.Settings, Resource.Snippets, Resource.UIState];
-		const keybindingsPerPlatform = config.get<boolean>('keybindingsPerPlatform') ?? true;
-		const diffAdditionalFiles = config.get<boolean>('diffAdditionalFiles') ?? false;
+			await newRepository.upload();
 
-		const profileSettings = await oldRepository.loadProfileSettings();
+			const config = vscode.workspace.getConfiguration('syncSettings');
+			const resources = config.get<string[]>('resources') ?? [Resource.Extensions, Resource.Keybindings, Resource.Settings, Resource.Snippets, Resource.UIState];
+			const keybindingsPerPlatform = config.get<boolean>('keybindingsPerPlatform') ?? true;
+			const diffAdditionalFiles = config.get<boolean>('diffAdditionalFiles') ?? false;
 
-		const diffs: Array<{ label: string; newUri: Uri; oldUri: Uri }> = [];
-		const deletedUri = Uri.file(path.join(temporaryDir, 'deleted'));
+			const profileSettings = await oldRepository.loadProfileSettings();
 
-		const addDiff = async (label: string, oldUri: Uri, newUri: Uri): Promise<void> => {
-			if(await hasDifferences(oldUri, newUri)) {
-				const resolve = async (uri: Uri): Promise<Uri> => {
-					let filePath = uri.fsPath;
-					if(!await exists(filePath)) {
-						await fse.writeFile(deletedUri.fsPath, 'This file has been deleted', 'utf8');
-						filePath = deletedUri.fsPath;
-					}
+			const diffs: Array<{ label: string; newUri: Uri; oldUri: Uri }> = [];
+			const deletedUri = Uri.file(path.join(temporaryDir, 'deleted'));
 
-					return Uri.from({
-						path: `/${label.replaceAll('\\', '/').replace(/^\/+/, '')}`,
-						query: filePath,
-						scheme: DIFF_SCHEME,
+			const addDiff = async (label: string, oldUri: Uri, newUri: Uri): Promise<void> => {
+				if(await hasDifferences(oldUri, newUri)) {
+					const resolve = async (uri: Uri): Promise<Uri> => {
+						let filePath = uri.fsPath;
+						if(!await exists(filePath)) {
+							await fse.writeFile(deletedUri.fsPath, 'This file has been deleted', 'utf8');
+							filePath = deletedUri.fsPath;
+						}
+
+						return Uri.from({
+							path: `/${label.replaceAll('\\', '/').replace(/^\/+/, '')}`,
+							query: filePath,
+							scheme: DIFF_SCHEME,
+						});
+					};
+
+					diffs.push({
+						label,
+						newUri: await resolve(newUri),
+						oldUri: await resolve(oldUri),
 					});
-				};
+				}
+			};
 
-				diffs.push({
-					label,
-					newUri: await resolve(newUri),
-					oldUri: await resolve(oldUri),
-				});
-			}
-		};
+			await addDiff('extensions.yml', Uri.file(oldRepository.getProfileExtensionsPath()), Uri.file(newRepository.getProfileExtensionsPath()));
 
-		await addDiff('extensions.yml', Uri.file(oldRepository.getProfileExtensionsPath()), Uri.file(newRepository.getProfileExtensionsPath()));
+			if(!profileSettings.extends) {
+				if(resources.includes(Resource.Settings)) {
+					await addDiff('settings.json', Uri.file(oldRepository.getProfileUserSettingsPath()), Uri.file(newRepository.getProfileUserSettingsPath()));
+				}
 
-		if(!profileSettings.extends) {
-			if(resources.includes(Resource.Settings)) {
-				await addDiff('settings.json', Uri.file(oldRepository.getProfileUserSettingsPath()), Uri.file(newRepository.getProfileUserSettingsPath()));
-			}
+				if(resources.includes(Resource.Keybindings)) {
+					await addDiff('keybindings.json', Uri.file(oldRepository.getProfileKeybindingsPath(oldRepository.profile, keybindingsPerPlatform)), Uri.file(newRepository.getProfileKeybindingsPath(newRepository.profile, keybindingsPerPlatform)));
+				}
 
-			if(resources.includes(Resource.Keybindings)) {
-				await addDiff('keybindings.json', Uri.file(oldRepository.getProfileKeybindingsPath(oldRepository.profile, keybindingsPerPlatform)), Uri.file(newRepository.getProfileKeybindingsPath(newRepository.profile, keybindingsPerPlatform)));
-			}
+				if(diffAdditionalFiles) {
+					const oldDir = oldRepository.getProfileAdditionalFilesPath();
+					const newDir = newRepository.getProfileAdditionalFilesPath();
 
-			if(diffAdditionalFiles) {
-				const oldDir = oldRepository.getProfileAdditionalFilesPath();
-				const newDir = newRepository.getProfileAdditionalFilesPath();
-
-				for(const file of await listAdditionalFiles(oldDir, newDir)) {
-					await addDiff(file, Uri.file(path.join(oldDir, file)), Uri.file(path.join(newDir, file)));
+					for(const file of await listAdditionalFiles(oldDir, newDir)) {
+						await addDiff(file, Uri.file(path.join(oldDir, file)), Uri.file(path.join(newDir, file)));
+					}
 				}
 			}
-		}
 
-		if(diffs.length > 0) {
-			try {
-				await vscode.commands.executeCommand(
-					'vscode.changes',
-					`${EXTENSION_NAME}: Differences`,
-					diffs.map(({ label, newUri, oldUri }) => [Uri.file(label), oldUri, newUri]),
-				);
-			}
-			catch {
-				for(const { label, newUri, oldUri } of diffs) {
-					await vscode.commands.executeCommand('vscode.diff', oldUri, newUri, label, { preview: false });
+			if(diffs.length > 0) {
+				keepTemporaryDir = true;
+				temporaryDirs.add(temporaryDir);
+
+				try {
+					await vscode.commands.executeCommand(
+						'vscode.changes',
+						`${EXTENSION_NAME}: Differences`,
+						diffs.map(({ label, newUri, oldUri }) => [Uri.file(label), oldUri, newUri]),
+					);
+				}
+				catch {
+					for(const { label, newUri, oldUri } of diffs) {
+						await vscode.commands.executeCommand('vscode.diff', oldUri, newUri, label, { preview: false });
+					}
 				}
 			}
-		}
 
-		if(diffs.length === 0) {
-			await vscode.window.showInformationMessage(`Source: ${EXTENSION_NAME}\n\nThere is no differences.`, { modal: true });
+			if(diffs.length === 0) {
+				await vscode.window.showInformationMessage(`Source: ${EXTENSION_NAME}\n\nThere is no differences.`, { modal: true });
+			}
+		}
+		finally {
+			if(!keepTemporaryDir) {
+				await fse.remove(temporaryDir);
+			}
 		}
 	}
 	else {

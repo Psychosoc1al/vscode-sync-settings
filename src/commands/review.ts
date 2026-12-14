@@ -30,62 +30,67 @@ export async function review(): Promise<void> {
 		}
 
 		const temporaryDir = await fse.mkdtemp(path.join(os.tmpdir(), 'sync-settings-'));
-		const settings = Settings.get();
-		const newRepository = new FileRepository(settings, temporaryDir);
-
-		await newRepository.setProfile(oldRepository.profile);
-
-		await copyProfile(null, path.join(settings.globalStorageUri.fsPath, 'repository', 'profiles'), path.join(temporaryDir, 'profiles'), newRepository);
-
-		await newRepository.upload();
-
-		const config = vscode.workspace.getConfiguration('syncSettings');
-		const resources = config.get<string[]>('resources') ?? [Resource.Extensions, Resource.Keybindings, Resource.Settings, Resource.Snippets, Resource.UIState];
-		const keybindingsPerPlatform = config.get<boolean>('keybindingsPerPlatform') ?? true;
-		const diffAdditionalFiles = config.get<boolean>('diffAdditionalFiles') ?? false;
-
-		const profileSettings = await oldRepository.loadProfileSettings();
-
 		let identical = true;
 
-		const oldExtensionsUri = Uri.file(oldRepository.getProfileExtensionsPath());
-		const newExtensionsUri = Uri.file(newRepository.getProfileExtensionsPath());
-		if(await hasDifferences(oldExtensionsUri, newExtensionsUri)) {
-			identical = false;
-		}
+		try {
+			const settings = Settings.get();
+			const newRepository = new FileRepository(settings, temporaryDir);
 
-		if(identical && !profileSettings.extends) {
-			if(resources.includes(Resource.Settings)) {
-				const oldUri = Uri.file(oldRepository.getProfileUserSettingsPath());
-				const newUri = Uri.file(newRepository.getProfileUserSettingsPath());
-				if(await hasDifferences(oldUri, newUri)) {
-					identical = false;
-				}
+			await newRepository.setProfile(oldRepository.profile);
+
+			await copyProfile(null, path.join(settings.globalStorageUri.fsPath, 'repository', 'profiles'), path.join(temporaryDir, 'profiles'), newRepository);
+
+			await newRepository.upload();
+
+			const config = vscode.workspace.getConfiguration('syncSettings');
+			const resources = config.get<string[]>('resources') ?? [Resource.Extensions, Resource.Keybindings, Resource.Settings, Resource.Snippets, Resource.UIState];
+			const keybindingsPerPlatform = config.get<boolean>('keybindingsPerPlatform') ?? true;
+			const diffAdditionalFiles = config.get<boolean>('diffAdditionalFiles') ?? false;
+
+			const profileSettings = await oldRepository.loadProfileSettings();
+
+			const oldExtensionsUri = Uri.file(oldRepository.getProfileExtensionsPath());
+			const newExtensionsUri = Uri.file(newRepository.getProfileExtensionsPath());
+			if(await hasDifferences(oldExtensionsUri, newExtensionsUri)) {
+				identical = false;
 			}
 
-			if(identical && resources.includes(Resource.Keybindings)) {
-				const oldUri = Uri.file(oldRepository.getProfileKeybindingsPath(oldRepository.profile, keybindingsPerPlatform));
-				const newUri = Uri.file(newRepository.getProfileKeybindingsPath(newRepository.profile, keybindingsPerPlatform));
-				if(await hasDifferences(oldUri, newUri)) {
-					identical = false;
-				}
-			}
-
-			if(identical && diffAdditionalFiles) {
-				const oldDir = oldRepository.getProfileAdditionalFilesPath();
-				const newDir = newRepository.getProfileAdditionalFilesPath();
-				const files = await listAdditionalFiles(oldDir, newDir);
-
-				for(const file of files) {
-					const oldUri = Uri.file(path.join(oldDir, file));
-					const newUri = Uri.file(path.join(newDir, file));
+			if(identical && !profileSettings.extends) {
+				if(resources.includes(Resource.Settings)) {
+					const oldUri = Uri.file(oldRepository.getProfileUserSettingsPath());
+					const newUri = Uri.file(newRepository.getProfileUserSettingsPath());
 					if(await hasDifferences(oldUri, newUri)) {
 						identical = false;
+					}
+				}
 
-						break;
+				if(identical && resources.includes(Resource.Keybindings)) {
+					const oldUri = Uri.file(oldRepository.getProfileKeybindingsPath(oldRepository.profile, keybindingsPerPlatform));
+					const newUri = Uri.file(newRepository.getProfileKeybindingsPath(newRepository.profile, keybindingsPerPlatform));
+					if(await hasDifferences(oldUri, newUri)) {
+						identical = false;
+					}
+				}
+
+				if(identical && diffAdditionalFiles) {
+					const oldDir = oldRepository.getProfileAdditionalFilesPath();
+					const newDir = newRepository.getProfileAdditionalFilesPath();
+					const files = await listAdditionalFiles(oldDir, newDir);
+
+					for(const file of files) {
+						const oldUri = Uri.file(path.join(oldDir, file));
+						const newUri = Uri.file(path.join(newDir, file));
+						if(await hasDifferences(oldUri, newUri)) {
+							identical = false;
+
+							break;
+						}
 					}
 				}
 			}
+		}
+		finally {
+			await fse.remove(temporaryDir);
 		}
 
 		if(!identical) {
