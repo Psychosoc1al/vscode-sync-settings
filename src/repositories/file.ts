@@ -16,6 +16,7 @@ import yaml from 'yaml';
 import { RepositoryType } from '../repository-type.js';
 import { type ExtensionId, type ExtensionList, Repository, Resource } from '../repository.js';
 import { Hook, Settings } from '../settings.js';
+import { copyGlobAdditionalFiles, createAdditionalFileFilter, scanAdditionalFileGlob } from '../utils/additional-files-filter.js';
 import { applyExtensionsDiff } from '../utils/apply-extensions-diff.js';
 import { arrayDiff } from '../utils/array-diff.js';
 import { canManageExtensions } from '../utils/can-manage-extensions.js';
@@ -58,6 +59,7 @@ type ProfileSettings = {
 
 type ProfileSyncSettings = {
 	additionalFiles?: string[];
+	ignoredAdditionalFiles?: string[];
 	ignoredExtensions?: string[];
 	ignoredSettings?: string[];
 	keybindingsPerPlatform?: boolean;
@@ -500,13 +502,13 @@ export class FileRepository extends Repository {
 	} // }}}
 
 	protected async expandPath(file: string): Promise<string> { // {{{
-		if(file.startsWith('~/')) {
+		if(file === '~' || file.startsWith('~/')) {
 			return path.join(os.homedir(), file.slice(2));
 		}
-		else if(file.startsWith('~editorStorage/')) {
+		else if(file === '~editorStorage' || file.startsWith('~editorStorage/')) {
 			return path.join(await getEditorStorage(), file.slice(15));
 		}
-		else if(file.startsWith('~globalStorage/')) {
+		else if(file === '~globalStorage' || file.startsWith('~globalStorage/')) {
 			return path.join(this._settings.globalStorageUri.fsPath, '..', file.slice(15));
 		}
 		else {
@@ -797,16 +799,31 @@ export class FileRepository extends Repository {
 		Logger.info('restore additional files');
 
 		const dataPath = this.getProfileAdditionalFilesPath(ancestorProfile);
+		const ignoredAdditionalFiles = syncSettings.ignoredAdditionalFiles ?? [];
 
 		for(let file of additionalFiles) {
 			file = file.replaceAll('\\', '/');
 
-			const source = await this.expandPath(file);
-			const destination = path.join(dataPath, file.replaceAll('/', '-'));
+			const scanned = scanAdditionalFileGlob(file);
+			if(scanned.isGlob) {
+				const source = await this.expandPath(scanned.base);
+				const destination = path.join(dataPath, scanned.base.replaceAll('/', '-'));
 
-			await fse.copy(destination, source, {
-				preserveTimestamps: true,
-			});
+				await copyGlobAdditionalFiles(scanned.base, destination, source, scanned.glob, ignoredAdditionalFiles);
+			}
+			else {
+				const source = await this.expandPath(file);
+				const destination = path.join(dataPath, file.replaceAll('/', '-'));
+
+				if(!await exists(destination)) {
+					continue;
+				}
+
+				await fse.copy(destination, source, {
+					filter: createAdditionalFileFilter(file, destination, ignoredAdditionalFiles),
+					preserveTimestamps: true,
+				});
+			}
 		}
 	} // }}}
 
@@ -1254,7 +1271,7 @@ export class FileRepository extends Repository {
 			ancestors = await this.loadProfileSyncSettings(profile.extends);
 		}
 
-		for(const property of ['keybindingsPerPlatform', 'ignoredExtensions', 'ignoredSettings', 'resources', 'additionalFiles']) {
+		for(const property of ['keybindingsPerPlatform', 'ignoredAdditionalFiles', 'ignoredExtensions', 'ignoredSettings', 'resources', 'additionalFiles']) {
 			const data = config.inspect(property);
 
 			if(data?.globalValue !== undefined) {
@@ -1352,6 +1369,8 @@ export class FileRepository extends Repository {
 
 		await fse.emptyDir(dataPath);
 
+		const ignoredAdditionalFiles = config.get<string[]>('ignoredAdditionalFiles') ?? [];
+
 		for(let file of additionalFiles) {
 			file = file.replaceAll('\\', '/');
 
@@ -1359,12 +1378,22 @@ export class FileRepository extends Repository {
 				throw new Error('The file `zokugun.sync-settings/settings.yml` mustn\'t be synchronized.');
 			}
 
-			const source = await this.expandPath(file);
-			const destination = path.join(dataPath, file.replaceAll('/', '-'));
+			const scanned = scanAdditionalFileGlob(file);
+			if(scanned.isGlob) {
+				const source = await this.expandPath(scanned.base);
+				const destination = path.join(dataPath, scanned.base.replaceAll('/', '-'));
 
-			await fse.copy(source, destination, {
-				preserveTimestamps: true,
-			});
+				await copyGlobAdditionalFiles(scanned.base, source, destination, scanned.glob, ignoredAdditionalFiles, true);
+			}
+			else {
+				const source = await this.expandPath(file);
+				const destination = path.join(dataPath, file.replaceAll('/', '-'));
+
+				await fse.copy(source, destination, {
+					filter: createAdditionalFileFilter(file, source, ignoredAdditionalFiles),
+					preserveTimestamps: true,
+				});
+			}
 		}
 	} // }}}
 
